@@ -25,8 +25,7 @@ TARGET = re.compile(rb"[!-~]+\Z")
 HEADER_NAME = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 
 
-def from_django(request):
-    """Capture the same target/body used by both inspectors and the upstream."""
+def django_request_target(request):
     meta = request.META
     target = meta.get("RAW_URI") or meta.get("REQUEST_URI")
     if target is None:
@@ -34,6 +33,13 @@ def from_django(request):
         path = quote(request.path, safe="/!$&'()*+,;=:@-._~")
         query = meta.get("QUERY_STRING", "")
         target = path + ("?" + query if query else "")
+    return target
+
+
+def from_django(request):
+    """Capture the same target/body used by both inspectors and the upstream."""
+    meta = request.META
+    target = django_request_target(request)
     headers = []
     for key, value in meta.items():
         if key.startswith("HTTP_"):

@@ -1,190 +1,210 @@
-# SecBERT HTTP Gateway APP
+# Team 14 SecBERT SOC Demo
 
-## Model weights download
+The SecBERT gateway captures HTTP requests, runs detection, and forwards allowed requests to a local website or API. Use the Dashboard to inspect request content, SecBERT results, gateway decisions, and HTTP status codes. The launcher can start a built-in test website or connect to an existing local backend.
 
-`secbert-concept.zip` : https://drive.google.com/file/d/1RPF_cLTZ-FXRVC8Kq_3wlR1E5uOTQJBA/view?usp=drive_link
+```mermaid
+flowchart LR
+    Client["Browser or API client"] --> Gateway["Gateway · 18080"]
+    Gateway -->|Allowed requests| Backend["Local website or API"]
+    Gateway -->|Request and detection records| Log["Request log"]
+    Log --> Dashboard["Dashboard · 18081"]
+```
 
-`secbert-frozen.zip` : https://drive.google.com/file/d/1fLKMIr7g10elq0ODzX6Czw9OHj48fgFf/view?usp=drive_link
+## 1. Set up Linux
 
-## 1. Prepare the project and model files
+Install Git and Python 3.11 or newer with `venv` support. On Debian or Ubuntu, if your system Python meets the version requirement, you can install the tools with `sudo apt install git python3-venv unzip`. Check `python3 --version` before creating the environment.
 
-Use Python 3.11 or newer. Keep the training repository beside this APP so its `http_attack_agent` package can be imported. Place your trained SecBERT checkpoint and matching concept probes in this layout:
+The gateway imports shared inference code from `src/http_attack_agent/`, maintained on `main`. For a fresh `app` checkout, the commands below copy that package from `origin/main` into the local working tree. If your checkout already contains both directories, start in `IS-Team14-Project-APP/` with the virtual environment setup.
+
+```bash
+git clone --branch app https://github.com/Weeb-killer/IS-Team14-Project.git
+git -C IS-Team14-Project restore --source=origin/main --worktree -- src/http_attack_agent
+cd IS-Team14-Project/IS-Team14-Project-APP
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-model.txt
+```
+
+If you installed a newer Python alongside an older system version, use its executable, such as `python3.11`, to create `.venv`. When you open a new terminal, return to `IS-Team14-Project-APP/` and reactivate the environment with `source .venv/bin/activate`. The same virtual environment commands work on macOS. Windows users can follow [Windows setup](#windows-setup).
+
+## 2. Prepare the SecBERT checkpoint
+
+### Model weights download
+
+| Archive | Purpose | Download |
+| --- | --- | --- |
+| `secbert-frozen.zip` | Trained SecBERT checkpoint. Required to start the demo. | [Google Drive](https://drive.google.com/file/d/1fLKMIr7g10elq0ODzX6Czw9OHj48fgFf/view?usp=drive_link) |
+| `secbert-concept.zip` | Optional files for [concept probe evidence](#concept-probes). | [Google Drive](https://drive.google.com/file/d/1RPF_cLTZ-FXRVC8Kq_3wlR1E5uOTQJBA/view?usp=drive_link) |
+
+### Extract the checkpoint
+
+Extract `secbert-frozen.zip` into `IS-Team14-Project-APP/artifacts/secbert-frozen/`. On Linux, if your browser saved the ZIP in `~/Downloads`, run the following from the app directory.
+
+```bash
+mkdir -p artifacts/secbert-frozen
+unzip "$HOME/Downloads/secbert-frozen.zip" -d artifacts/secbert-frozen
+```
+
+The extracted `model.pt` and `metadata.json` should be directly inside `artifacts/secbert-frozen/`. Keep the other checkpoint files and subdirectories together.
 
 ```text
 IS-Team14-Project/
   src/http_attack_agent/
-
-IS-Team14-Project-APP/
-  manage.py
-  artifacts/
-    secbert-frozen/
-      metadata.json
-      model.pt
-      embedding_head.pt
-      backbone_config/config.json
-      tokenizer/
-        tokenizer.json
-        tokenizer_config.json
-    secbert-concepts/
-      bank/
-        concept_bank.npz
-        probe_report.json
-    crs-4.10.0/                 # Required when enabling live CRS
-      crs-setup.conf.example
-      rules/
-        REQUEST-*.conf
-        *.data
+  IS-Team14-Project-APP/
+    requirements-model.txt
+    soc_demo/
+    artifacts/
+      secbert-frozen/
+        metadata.json
+        model.pt
+        embedding_head.pt
+        backbone_config/
+          config.json
+        tokenizer/
+          tokenizer.json
+          tokenizer_config.json
 ```
 
-`SECBERT_CHECKPOINT` points to `secbert-frozen`. `SECBERT_PROBE_BANK` points to `secbert-concepts/bank`. `OWASP_CRS` points to `crs-4.10.0`. Adjust the example checkout paths below if your projects are stored elsewhere.
+The standard demo requires the trained checkpoint and runs on CPU by default. To use a checkpoint directory elsewhere, start with `python -m soc_demo.run_local --checkpoint /path/to/secbert-frozen`.
 
-## 2. Windows setup: SecBERT and concept probes
+## 3. Start the demo and sign in
 
-Run these commands in PowerShell from the APP directory:
+Run the launcher from `IS-Team14-Project-APP/` with the virtual environment active.
 
-```powershell
-cd you_local_path\IS-Team14-Project-APP
-python -m venv .venv
-python.exe -m pip install -r requirements-model.txt
+```bash
+python -m soc_demo.run_local
 ```
 
-Edit `env.ps1` and set:
+The launcher applies SQLite migrations, creates local accounts, starts the services, and checks that SecBERT loads. Wait for `SecBERT ready.` and the Dashboard address.
 
-```powershell
-$env:TRAINING_REPO = 'you_local_path\IS-Team14-Project'
-$env:SECBERT_CHECKPOINT = Join-Path $PSScriptRoot 'artifacts\secbert-frozen'
-$env:SECBERT_PROBE_BANK = Join-Path $PSScriptRoot 'artifacts\secbert-concepts\bank'
-$env:SECBERT_DEVICE = 'cpu'
-$env:GATEWAY_MODE = 'observe'
-$env:GATEWAY_UPSTREAM = 'http://127.0.0.1:9000'
-$env:OWASP_CRS = ''
+| Service | Address | What to use it for |
+| --- | --- | --- |
+| Dashboard | [http://localhost:18081/](http://localhost:18081/) | Sign in and inspect requests. |
+| SecBERT gateway | [http://127.0.0.1:18080/](http://127.0.0.1:18080/) | Open the test website through the gateway and generate captured requests. |
+| Built-in website | [http://127.0.0.1:19000/](http://127.0.0.1:19000/) | Check the upstream site directly. Direct requests bypass the gateway. |
+
+Keep the launcher terminal open while using the demo. Press `Ctrl+C` in that terminal to stop the services it started.
+
+### Find your Dashboard username and password
+
+The launcher creates `admin` and `analyst` with randomly generated local passwords. Find the file path on the `Local account credentials:` line in the terminal. By default, it is `soc_demo/.local/credentials.json` inside the app directory. To display the account passwords in a separate terminal, activate the virtual environment there and run the following command from the app directory.
+
+```sh
+python -c "import json; from soc_demo.run_local import credentials_path; accounts = json.loads(credentials_path().read_text(encoding='utf-8')); print('admin:', accounts['admin']); print('analyst:', accounts['analyst'])"
 ```
 
-Load the configuration, verify the model, and initialize or upgrade the database:
-
-```powershell
-. .\env.ps1
-python.exe manage.py check_model
-python.exe manage.py migrate
-```
-
-Open three PowerShell terminals in the APP directory. Run `. .\env.ps1` in each terminal, then run one service per terminal:
-
-| Service | Command |
+| Username | Access |
 | --- | --- |
-| Test backend | `.\.venv\Scripts\python.exe -m http.server 9000 --bind 127.0.0.1` |
-| Gateway | `.\.venv\Scripts\python.exe manage.py serve_gateway` |
-| Dashboard | `.\.venv\Scripts\python.exe manage.py serve_dashboard --settings=secbert_app.dashboard_settings` |
+| `admin` | Inspect and review requests, change gateway modes, clear the live log, and block or unblock IPs. |
+| `analyst` | Inspect and review requests. |
 
-Python does not load `env.ps1` automatically. Load it in every new terminal before starting a service. To enable live CRS with the current adapter, use the WSL setup below.
+Each new local setup gets its own passwords. Use the same credentials when restarting an existing setup.
 
-## 3. WSL setup: SecBERT, concept probes, and live CRS
+### Windows setup
 
-Stop any Windows instances using ports 8080, 8081, or 9000 before starting the WSL services.
-
-### Install Ubuntu and ModSecurity
-
-If Ubuntu 24.04 is not installed, run this in an administrator PowerShell terminal and follow the restart and user-creation prompts:
+With Git and Python 3.11 or newer installed, follow the Git commands in step 1 to get the app and its shared inference code. From `IS-Team14-Project-APP/`, create the virtual environment and install dependencies in PowerShell.
 
 ```powershell
-wsl --install -d Ubuntu-24.04
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-model.txt
 ```
 
-Enter Ubuntu from PowerShell:
+Extract the model archive into `artifacts/secbert-frozen/` as described in step 2. Start the demo with `.\start-soc-demo.ps1` or `.\.venv\Scripts\python.exe -m soc_demo.run_local`. For the other Python commands in this guide, use `.\.venv\Scripts\python.exe` from the app directory.
+
+## 4. Verify GET and POST requests
+
+1. Sign in to the Dashboard and check **Gateway mode** on **Overview**. A fresh database starts in **Observe**. The selected mode is saved across restarts.
+2. Open the [test page through the gateway](http://127.0.0.1:18080/). Select **Send normal GET** to request `/demo/health`. Return to the page and select **Send POST** to submit the sample message to `/demo/message`.
+3. In [Dashboard → Requests](http://localhost:18081/#requests), find `GET /demo/health` and `POST /demo/message`. Each should show a forwarded HTTP 200 response, and its SecBERT result should appear after inspection completes. **Request content** contains a redacted preview. **Parsed view** shows parameters and form data, and **HTTP view** shows the reconstructed request. **SecBERT analysis** shows scores and thresholds. **Request information** shows the gateway decision and response status.
+
+**Clear request log** resets the live request list and Overview request statistics. Use **View history** to see earlier requests. Request previews redact recognized credential fields, cap target and body previews at 32 KiB each, and expire after seven days. Use synthetic traffic for the demo and keep the local database private.
+
+## 5. Connect an existing local website or API
+
+Stop the running demo with `Ctrl+C`. In a separate terminal, start your website or API and confirm it responds directly on its local port. If it listens at `http://127.0.0.1:3000`, launch the gateway and Dashboard from the app directory with the following command.
+
+```sh
+python -m soc_demo.run_local --upstream http://127.0.0.1:3000
+```
+
+`--upstream` takes a local HTTP origin, such as `http://localhost:3000`, with a dedicated backend port. In this mode, the launcher runs the gateway and Dashboard. It skips the built-in website. Use the gateway port `18080` with your site's paths. For example, send `/catalog?page=2` to `http://127.0.0.1:18080/catalog?page=2`. The Dashboard still uses `http://localhost:18081/`.
+
+The request log covers traffic through the gateway. If a page loads but an API request is missing, check the browser's Network tab for an absolute API URL or a redirect directly to the upstream port. Use relative URLs or configure the site's public origin to use the gateway. The demo handles HTTP requests and rejects WebSocket upgrades.
+
+### Run the gateway and Dashboard separately
+
+To manage the processes in separate terminals, run `python -m soc_demo.run_local --init-only` once to prepare the database and accounts. Repeat initialization after pulling database migrations. With the upstream already running, run the gateway and Dashboard commands in separate terminals, each from the app directory with the virtual environment active.
+
+```sh
+python -m soc_demo.serve gateway --upstream http://127.0.0.1:3000
+```
+
+```sh
+python -m soc_demo.serve dashboard
+```
+
+## 6. Observe and Enforce
+
+| Mode | Gateway behavior |
+| --- | --- |
+| **Observe** | Forwards valid requests from unblocked IPs and records detection results. |
+| **Enforce** | Returns HTTP 403 when SecBERT flags a request as an attack and automatically blocks the source IP for 10 minutes. |
+
+An automatic block appears in **IP Management** as **SecBERT (automatic)**. An admin can revoke it with **Unblock**. The next request is inspected under the current mode and can create a new block if SecBERT flags it again. Existing IP blocks apply in both modes. The Dashboard remains reachable on port 18081 when the gateway blocks the local demo IP.
+
+To check manual block and recovery, create a short block for the local client IP in **IP Management**, confirm HTTP 403 through the gateway, select **Unblock**, and retry an ordinary GET in **Observe**.
+
+The demo uses an effective **95%** threshold for the SQL Injection class by default. Other attack classes use their checkpoint thresholds. The optional `SOC_SQL_INJECTION_THRESHOLD` environment variable overrides the SQL Injection threshold at startup. The value is a decimal probability, such as `0.95`. SecBERT scores can produce false positives, so inspect request details and use Observe when reviewing new traffic. Optional CRS results appear as separate evidence.
+
+## 7. Tests and troubleshooting
+
+From `IS-Team14-Project-APP/`, run the Django test suite using the same virtual environment.
+
+```sh
+python -B manage.py test soc_demo --settings=soc_demo.settings
+```
+
+The suite uses controlled detector results to check the request and IP management workflows, including Enforce, automatic blocking, and unblocking. Use the [startup](#3-start-the-demo-and-sign-in) and [request verification](#4-verify-get-and-post-requests) steps to check the real checkpoint on the presentation machine.
+
+| Symptom | Check |
+| --- | --- |
+| `venv` is unavailable | Install the `venv` package for the Python version you are using, then recreate `.venv/`. |
+| `No module named http_attack_agent` | Check for `src/http_attack_agent/data.py` at the repository root. Step 1 shows how to obtain the package from `main` for a fresh `app` checkout. |
+| `SecBERT is missing ...` | Check the extraction path for an extra `secbert-frozen/` directory. |
+| Port already in use | Stop the previous demo from its terminal, then restart. |
+| `Cannot connect to upstream` or `Upstream unavailable` | Start or restart the configured local website and verify its URL directly. |
+| HTTP 403 after unblocking | Check the new request entry for **Blocked by IP list** or **Blocked by SecBERT**. The two labels indicate which check denied that request. |
+
+Keep `.venv/`, `artifacts/`, `soc_demo/.local/`, credentials, SQLite files, and evidence caches local.
+
+## 8. Optional detection evidence
+
+### Concept probes
+
+Download `secbert-concept.zip` from [Model weights download](#model-weights-download) and place the checkpoint-matched bank files at `artifacts/secbert-concepts/bank/concept_bank.npz` and `artifacts/secbert-concepts/bank/probe_report.json`. Set both paths in the gateway terminal before starting it.
+
+Windows PowerShell:
 
 ```powershell
-wsl -d Ubuntu-24.04
+$env:SECBERT_CHECKPOINT = (Resolve-Path .\artifacts\secbert-frozen).Path
+$env:SECBERT_PROBE_BANK = (Resolve-Path .\artifacts\secbert-concepts\bank).Path
 ```
 
-Run the remaining commands in Ubuntu. [WSL installation instructions](https://learn.microsoft.com/en-us/windows/wsl/install).
+macOS or Linux:
 
 ```bash
-sudo apt update
-sudo apt install -y python3-venv python3-pip git curl ca-certificates libmodsecurity3t64
-
-cd /mnt/c/code/pythoncode/IS-Team14-Project-APP
-python3 -m venv "$HOME/.venvs/secbert-gateway"
-source "$HOME/.venvs/secbert-gateway/bin/activate"
-python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements-model.txt
-```
-
-Use a separate Linux virtual environment. Ubuntu 24.04 provides the engine as [`libmodsecurity3t64`](https://packages.ubuntu.com/noble/amd64/libmodsecurity3t64). The commands above install the CPU build of [PyTorch](https://pytorch.org/get-started/locally/).
-
-### Download the CRS rules
-
-From the APP directory, download the rule version used by the experiment. Skip this command if the complete directory already exists:
-
-```bash
-git clone --depth 1 --branch v4.10.0 \
-  https://github.com/coreruleset/coreruleset.git \
-  artifacts/crs-4.10.0
-```
-
-Keep `crs-setup.conf.example`, all request rules, and their data files together. The adapter loads this directory directly; no Nginx or Apache configuration is needed.
-
-### Create the Ubuntu configuration
-
-Create or update `$HOME/secbert-env.sh` with the following configuration:
-
-```bash
-cat > "$HOME/secbert-env.sh" <<'EOF'
-source "$HOME/.venvs/secbert-gateway/bin/activate"
-cd /mnt/c/code/pythoncode/IS-Team14-Project-APP
-
-export TRAINING_REPO=/mnt/c/code/pythoncode/IS-Team14-Project
-export PYTHONPATH="$TRAINING_REPO/src${PYTHONPATH:+:$PYTHONPATH}"
 export SECBERT_CHECKPOINT="$PWD/artifacts/secbert-frozen"
 export SECBERT_PROBE_BANK="$PWD/artifacts/secbert-concepts/bank"
-export SECBERT_DEVICE=cpu
+```
+
+### Live OWASP Core Rule Set evidence
+
+The CRS adapter needs libModSecurity 3 and the rule files. For the original Ubuntu 24.04 or WSL setup, install the `libmodsecurity3t64` package and use a Linux Python virtual environment. Run the commands below from the APP directory in the gateway terminal to use the rules version from the original demo.
+
+```bash
+git clone --depth 1 --branch v4.10.0 https://github.com/coreruleset/coreruleset.git artifacts/crs-4.10.0
 export OWASP_CRS="$PWD/artifacts/crs-4.10.0"
 export CRS_PARANOIA=1
-export GATEWAY_MODE=observe
-export GATEWAY_UPSTREAM=http://127.0.0.1:9000
-
-mkdir -p "$HOME/.local/share/secbert-gateway"
-export GATEWAY_DATABASE="$HOME/.local/share/secbert-gateway/requests.sqlite3"
-EOF
-
-source "$HOME/secbert-env.sh"
 ```
 
-This configuration uses a separate WSL database. Existing Windows request history stays in the Windows database.
-
-### Verify and start the services
-
-```bash
-python -m http_attack_agent.concept_analysis check-waf --crs "$OWASP_CRS"
-python manage.py check_model
-python manage.py migrate
-```
-
-The CRS check should return `"status": "pass"`; the model check should print `SecBERT OK`.
-
-Open three Ubuntu terminals. Run `source "$HOME/secbert-env.sh"` in each, then run one service per terminal:
-
-| Service | Command |
-| --- | --- |
-| Test backend | `python -m http.server 9000 --bind 127.0.0.1` |
-| Gateway | `python manage.py serve_gateway` |
-| Dashboard | `python manage.py serve_dashboard --settings=secbert_app.dashboard_settings` |
-
-## 4. Use the app
-
-- Send business requests to `http://127.0.0.1:8080`.
-- Open the dashboard at [http://127.0.0.1:8081](http://127.0.0.1:8081).
-- Set `GATEWAY_UPSTREAM` to your backend's HTTP(S) origin when replacing the test backend.
-- Use `GATEWAY_MODE=observe` to inspect and forward requests. Open a completed request's details, select **Mark as attack** or **Mark as non-attack**, and click **Save review**. Select **Awaiting review** to clear a label.
-- Use `GATEWAY_MODE=enforce` for automatic model-based blocking. Restart the services after changing configuration.
-- Raw detection JSON files are created under `evidence_cache` after new requests. Use **Clear JSON cache** on the dashboard to remove those copies. Request history and human reviews remain available.
-
-Send test requests from Ubuntu; use `curl.exe` instead of `curl` in PowerShell:
-
-```bash
-curl -i "http://127.0.0.1:8080/README.md"
-curl -i "http://127.0.0.1:8080/?id=1%20OR%201=1--"
-```
-
-The first request loads the model and can take longer. Refresh the dashboard and open **Details** to inspect the results. In observe mode, a request can return HTTP 200 while detection results reach an attack threshold.
-
-After pulling code updates, load the environment configuration, run `python manage.py migrate` using the configured virtual environment, and restart the gateway and dashboard.
+Keep `crs-setup.conf.example`, the request rules, and their data files together. If the rules are already present, set the environment variables using their location. Start the demo from the same terminal and open **CRS evidence** in a request detail. SecBERT drives Enforce decisions. The Dashboard displays CRS results as separate evidence.

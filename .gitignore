@@ -9,3 +9,4 @@ __pycache__/
 artifacts/
 evidence_cache/
 *.log
+/IS-Team14-Project-APP/soc_demo/.local/
