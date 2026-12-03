@@ -1,5 +1,8 @@
+import json
 from concurrent.futures import Future
 from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import Group, User
@@ -7,6 +10,7 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from gateway.proxy import UpstreamFailure, UpstreamResponse
+
 from .detection import apply_demo_threshold, capacity, detect, verify_model
 from .models import AuditEntry, Block, Event, RequestSnapshot, Review
 from .request_content import body_preview
@@ -68,12 +72,30 @@ class LocalSOCTest(TestCase):
             path, body, content_type="application/json", HTTP_X_CSRFTOKEN=token,
         )
 
+    def configure_threshold_fixture(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        state_dir = Path(temporary.name)
+        threshold_settings = self.settings(STATE_DIR=state_dir, SQL_INJECTION_THRESHOLD=0.95)
+        defaults = patch(
+            "soc_demo.thresholds._checkpoint_thresholds",
+            return_value={"sql_injection": 0.95, "protocol_manipulation": 0.5},
+        )
+        threshold_settings.enable()
+        self.addCleanup(threshold_settings.disable)
+        defaults.start()
+        self.addCleanup(defaults.stop)
+        return state_dir / "secbert-thresholds.json"
+
     @staticmethod
-    def observe(event_id, request):
-        capacity.acquire()
+    def complete_detection(worker, *args):
         result = Future()
-        result.set_result(detect(event_id, request))
+        result.set_result(worker(*args))
         return result
+
+    def observe(self, event_id, request):
+        capacity.acquire()
+        return self.complete_detection(detect, event_id, request)
 
     @override_settings(ROOT_URLCONF="soc_demo.ingress_urls", ALLOWED_HOSTS=["127.0.0.1"])
     def test_ingress_post_and_model_detection(self):
@@ -250,6 +272,75 @@ class LocalSOCTest(TestCase):
         self.assertEqual(self.client_csrf.post("/api/gateway-mode").status_code, 403)
         self.assertEqual(self.api_post("/api/gateway-mode", {"mode": "invalid"}).status_code, 400)
         self.assertFalse(AuditEntry.objects.filter(action=AuditEntry.GATEWAY_MODE_CHANGE).exists())
+
+    def test_threshold_settings_require_admin_and_persist_valid_changes(self):
+        threshold_file = self.configure_threshold_fixture()
+        path = "/api/thresholds"
+        label = "protocol_manipulation"
+        update = {"label": label, "percent": 60}
+        self.assertEqual(self.client_csrf.get(path).status_code, 401)
+        self.api_login("analyst", "b-long-test-password")
+        self.assertEqual(self.client_csrf.get(path).status_code, 403)
+        self.assertEqual(self.api_post(path, update).status_code, 403)
+        self.api_login("admin", "a-long-test-password")
+        self.assertEqual(self.client_csrf.post(path, update, content_type="application/json").status_code, 403)
+        defaults = self.client_csrf.get(path)
+        self.assertEqual(defaults.status_code, 200)
+        self.assertEqual(defaults.json()["thresholds"], [
+            {"label": "sql_injection", "percent": 95},
+            {"label": label, "percent": 50},
+        ])
+        self.assertEqual(self.api_post(path, {"label": "unknown", "percent": 60}).status_code, 400)
+        for invalid in (-5, 105, 57, "60", True):
+            with self.subTest(percent=invalid):
+                self.assertEqual(self.api_post(path, {"label": label, "percent": invalid}).status_code, 400)
+        self.assertFalse(threshold_file.exists())
+
+        saved = self.api_post(path, update)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(self.api_post(path, {"label": "sql_injection", "percent": 85}).status_code, 200)
+        self.assertEqual(json.loads(threshold_file.read_text(encoding="utf-8")), {
+            label: 60, "sql_injection": 85,
+        })
+        self.assertEqual(self.client_csrf.get(path).json()["thresholds"], [
+            {"label": "sql_injection", "percent": 85},
+            {"label": label, "percent": 60},
+        ])
+
+    def test_saved_threshold_applies_to_next_gateway_request(self):
+        self.configure_threshold_fixture()
+        self.api_login("admin", "a-long-test-password")
+        self.assertEqual(self.api_post("/api/gateway-mode", {"mode": "enforce"}).status_code, 200)
+        upstream = UpstreamResponse(200, [], b"ok")
+        with (
+            self.settings(ROOT_URLCONF="soc_demo.ingress_urls", ALLOWED_HOSTS=["127.0.0.1"]),
+            patch("soc_demo.ingress.forward", return_value=upstream) as forward,
+            patch("soc_demo.detection.executor.submit", side_effect=self.complete_detection),
+        ):
+            before = self.ingress.get("/demo/health")
+        self.assertEqual(before.status_code, 200)
+        forward.assert_called_once()
+
+        response = self.api_post("/api/thresholds", {"label": "protocol_manipulation", "percent": 10})
+        self.assertEqual(response.status_code, 200)
+        with (
+            self.settings(ROOT_URLCONF="soc_demo.ingress_urls", ALLOWED_HOSTS=["127.0.0.1"]),
+            patch("soc_demo.ingress.forward", return_value=upstream) as forward,
+            patch("soc_demo.detection.executor.submit", side_effect=self.complete_detection),
+        ):
+            after = self.ingress.get("/demo/health")
+        self.assertEqual(after.status_code, 403)
+        forward.assert_not_called()
+
+        previous_event = Event.objects.get(pk=before.headers["X-Request-ID"])
+        latest_event = Event.objects.get(pk=after.headers["X-Request-ID"])
+        latest_scores = {score["label"]: score for score in latest_event.evidence["model"]["scores"]}
+        self.assertFalse(previous_event.flagged)
+        self.assertTrue(latest_event.flagged)
+        self.assertEqual(list(latest_event.labels.values_list("label", flat=True)), ["protocol_manipulation"])
+        self.assertEqual(latest_scores["sql_injection"]["threshold"], 0.95)
+        self.assertEqual(latest_scores["protocol_manipulation"]["threshold"], 0.1)
+        self.assertTrue(Block.active().filter(related_event=latest_event, source_ip="127.0.0.2").exists())
 
     def test_block_reaches_ingress_and_is_revocable(self):
         self.assertEqual(self.api_login("admin", "a-long-test-password"), "Admin")

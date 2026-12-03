@@ -22,6 +22,7 @@ const ICONS = {
   overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"></rect><rect x="13" y="3" width="8" height="5" rx="2"></rect><rect x="13" y="10" width="8" height="11" rx="2"></rect><rect x="3" y="13" width="8" height="8" rx="2"></rect></svg>',
   requests: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>',
   blocks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"></path></svg>',
+  thresholds: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8"></path><circle cx="9" cy="6" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="11" cy="18" r="2"></circle></svg>',
   alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>',
   review: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>',
   logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>'
@@ -34,10 +35,14 @@ const ACRONYMS = new Set(['sql', 'xss', 'http', 'ip', 'crs', 'lfi', 'waf', 'sqli
 const titleCase = value => nice(value).replace(/\b[a-zA-Z0-9]+\b/g,
   word => ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1));
 const fmt = value => new Intl.NumberFormat().format(value ?? 0);
-const date = value => value ? new Intl.DateTimeFormat(undefined, {
+const DATE_LOCALE = 'en-US';
+const dateTimeFormat = new Intl.DateTimeFormat(DATE_LOCALE, {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
-}).format(new Date(value)) : '—';
-const time = value => new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'}).format(new Date(value));
+});
+const timeFormat = new Intl.DateTimeFormat(DATE_LOCALE, {hour: 'numeric', minute: '2-digit'});
+const dayFormat = new Intl.DateTimeFormat(DATE_LOCALE, {month: 'short', day: 'numeric'});
+const thresholdPercent = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+const date = value => value ? dateTimeFormat.format(new Date(value)) : '—';
 const badge = (value, color = 'muted') => '<span class="badge ' + color + '">' + escape(value) + '</span>';
 const nav = () => (location.hash.slice(1) || 'overview').split('/');
 const isAdmin = () => account?.role === 'Admin';
@@ -378,7 +383,7 @@ function simEventsResponse() {
 }
 
 async function api(path, body) {
-  if (simMode && path !== 'login' && path !== 'logout' && path !== 'session') {
+  if (simMode && !['login', 'logout', 'session', 'thresholds'].includes(path)) {
     if (path.startsWith('overview')) return simOverview();
     if (path === 'gateway-mode' && body) {
       simState.mode = body.mode;
@@ -441,7 +446,7 @@ async function api(path, body) {
     }
   }
 
-  const options = body === undefined ? {} : {
+  const options = body === undefined ? (path === 'thresholds' ? {cache: 'no-store'} : {}) : {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
     body: JSON.stringify(body)
@@ -467,34 +472,28 @@ function notify(message, failed = false) {
 
 function brand() {
   return '<div class="brand"><span class="brand-icon">' + ICONS.shieldCore +
-    '</span><span><strong>SecBERT Neural</strong><small>TEAM 14 // CYBER SOC</small></span></div>';
+    '</span><strong>SecBERT SOC</strong></div>';
 }
 
 function loginScreen() {
   return '<main class="login-wrap"><section class="login-side">' +
     '<canvas id="neural-canvas" aria-hidden="true"></canvas>' +
-    '<div class="login-hero-top">' + brand() +
-    '<span class="hud-tag">SECBERT · L7 THREAT ENGINE</span></div>' +
+    '<div class="login-hero-top">' + brand() + '</div>' +
     '<div class="login-hero-copy">' +
-    '<span class="eyebrow">◈ AUTONOMOUS HTTP INSPECTION</span>' +
-    '<h1>Neural HTTP<br>Threat Defense.</h1>' +
-    '<p>Real-time Transformer multi-label payload inspection, OWASP CRS rule correlation, and automated perimeter IP quarantine.</p>' +
+    '<h1>HTTP threat monitoring</h1>' +
     '</div>' +
     '<div class="login-arch-grid">' +
-    '<div class="arch-card"><span>01 // TRANSFORMER</span><strong>SecBERT Scoring</strong><small>Calibrated multi-label HTTP attack probabilities.</small></div>' +
-    '<div class="arch-card"><span>02 // CORRELATION</span><strong>CRS + Concept Probes</strong><small>Cross-verifies neural triggers against WAF signatures.</small></div>' +
-    '<div class="arch-card"><span>03 // RESPONSE</span><strong>Zero-Trust Enforce</strong><small>Sub-10ms 403 mitigation &amp; dynamic IP blocks.</small></div>' +
+    '<div class="arch-card"><strong>SecBERT Scoring</strong><small>HTTP attack probabilities and thresholds.</small></div>' +
+    '<div class="arch-card"><strong>CRS + Concept Probes</strong><small>Rule matches and model evidence.</small></div>' +
+    '<div class="arch-card"><strong>Gateway Enforcement</strong><small>Automatic request and source IP blocking.</small></div>' +
     '</div></section>' +
     '<section class="login-panel"><div class="login-card"><form id="login-form" class="form-stack">' +
-    '<span class="eyebrow">OPERATOR AUTHENTICATION</span>' +
-    '<h2>Console Sign In</h2>' +
-    '<p class="login-sub">Authenticate to access the Team 14 local SOC workspace.</p>' +
-    '<label>OPERATOR ID<input name="username" placeholder="admin or analyst" autocomplete="username" required autofocus></label>' +
-    '<label>ACCESS KEY<input type="password" name="password" placeholder="Enter local credential" autocomplete="current-password" required></label>' +
-    '<button class="primary" type="submit">Initialize Console →</button>' +
+    '<h2>Sign in</h2>' +
+    '<label>Username<input name="username" autocomplete="username" required autofocus></label>' +
+    '<label>Password<input type="password" name="password" autocomplete="current-password" required></label>' +
+    '<button class="primary" type="submit">Sign in</button>' +
     '<p id="login-error" class="form-error" role="alert"></p>' +
     '</form>' +
-    '<div class="login-foot"><span><i class="pulse-dot"></i>LOOPBACK SECURED</span><span>CSRF · SESSION GUARD</span></div>' +
     '</div></section></main>';
 }
 
@@ -509,7 +508,7 @@ function mountLoginCanvas() {
     vx: ((i % 2 ? 1 : -1) * (0.00018 + (i % 5) * 0.00005)),
     vy: ((i % 3 ? 1 : -1) * (0.00015 + (i % 4) * 0.00005)),
     r: 2 + (i % 3),
-    alert: i % 7 === 0
+    accent: i % 7 === 0
   }));
   let pointer = null;
   let angle = 0;
@@ -540,7 +539,7 @@ function mountLoginCanvas() {
     for (let ring = 1; ring <= 4; ring++) {
       ctx.beginPath();
       ctx.arc(cx, cy, (maxR / 4) * ring, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(56, 189, 248, ' + (0.05 + ring * 0.02) + ')';
+      ctx.strokeStyle = 'rgba(29, 78, 216, ' + (0.06 + ring * 0.02) + ')';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -548,9 +547,9 @@ function mountLoginCanvas() {
     /* Rotating Radar Sweep */
     angle += 0.008;
     const sweepGrad = ctx.createConicGradient(angle, cx, cy);
-    sweepGrad.addColorStop(0, 'rgba(34, 211, 238, 0.16)');
-    sweepGrad.addColorStop(0.14, 'rgba(34, 211, 238, 0.01)');
-    sweepGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    sweepGrad.addColorStop(0, 'rgba(29, 78, 216, 0.12)');
+    sweepGrad.addColorStop(0.14, 'rgba(29, 78, 216, 0.01)');
+    sweepGrad.addColorStop(1, 'transparent');
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
@@ -563,7 +562,7 @@ function mountLoginCanvas() {
       n.y += n.vy;
       if (n.x < 0.04 || n.x > 0.96) n.vx *= -1;
       if (n.y < 0.05 || n.y > 0.95) n.vy *= -1;
-      return {px: n.x * w, py: n.y * h, r: n.r, alert: n.alert};
+      return {px: n.x * w, py: n.y * h, r: n.r, accent: n.accent};
     });
 
     for (let i = 0; i < pts.length; i++) {
@@ -576,9 +575,7 @@ function mountLoginCanvas() {
           ctx.beginPath();
           ctx.moveTo(pts[i].px, pts[i].py);
           ctx.lineTo(pts[j].px, pts[j].py);
-          ctx.strokeStyle = (pts[i].alert || pts[j].alert)
-            ? 'rgba(251, 191, 36, ' + (alpha * 0.85) + ')'
-            : 'rgba(56, 189, 248, ' + alpha + ')';
+          ctx.strokeStyle = 'rgba(29, 78, 216, ' + alpha + ')';
           ctx.lineWidth = 1;
           ctx.stroke();
         }
@@ -592,13 +589,13 @@ function mountLoginCanvas() {
           ctx.beginPath();
           ctx.moveTo(p.px, p.py);
           ctx.lineTo(pointer.x, pointer.y);
-          ctx.strokeStyle = 'rgba(129, 140, 248, ' + ((1 - pd / 150) * 0.45) + ')';
+          ctx.strokeStyle = 'rgba(29, 78, 216, ' + ((1 - pd / 150) * 0.45) + ')';
           ctx.stroke();
         }
       }
       ctx.beginPath();
       ctx.arc(p.px, p.py, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = p.alert ? '#fbbf24' : '#38bdf8';
+      ctx.fillStyle = p.accent ? '#1d4ed8' : '#60a5fa';
       ctx.fill();
     }
 
@@ -613,6 +610,7 @@ function shell(section) {
     ['requests', 'Requests', ICONS.requests],
     ['blocks', 'IP Management', ICONS.blocks]
   ];
+  if (isAdmin()) menu.push(['thresholds', 'Thresholds', ICONS.thresholds]);
   return '<div class="shell"><aside class="sidebar">' + brand() +
     '<div class="nav-section-label">OPERATIONS DECK</div>' +
     '<nav aria-label="Main navigation">' +
@@ -637,15 +635,15 @@ function shell(section) {
 }
 
 function simBanner() {
-  if (!simMode) return '';
+  if (!simMode || nav()[0] === 'thresholds') return '';
   return '<div class="sim-banner"><div><strong>✦ SIMULATION TELEMETRY PREVIEW</strong> · ' +
     'Displaying rich synthetic SecBERT &amp; OWASP CRS attack vectors for UI inspection. Local SQLite database is untouched.</div>' +
     '<button type="button" data-click="toggle-sim">Return to Live Stream</button></div>';
 }
 
-function head(title, sub, controls = '', eyebrow = 'TEAM 14 // NEURAL SOC') {
-  return simBanner() + '<header class="page-head"><div><span class="eyebrow">◈ ' + escape(eyebrow) + '</span><h1>' +
-    title + '</h1><p>' + sub + '</p></div>' +
+function head(title, controls = '') {
+  return simBanner() + '<header class="page-head"><div><h1>' +
+    title + '</h1></div>' +
     (controls ? '<div class="controls">' + controls + '</div>' : '') + '</header>';
 }
 
@@ -788,9 +786,9 @@ function overviewScreen(d, controls = true) {
     svgProgressBar(item.count / maximum, 'warn') + '</button>'
   ).join('');
 
-  return (controls ? head('Security Command Overview', 'Real-time SecBERT neural telemetry, threat posture, and analyst triage queue.',
+  return (controls ? head('Security Command Overview',
     '<div id="gateway-mode" data-mode="' + escape(d.mode) + '">' + gatewayModeControl(d) + '</div>' +
-    periodSegmented(), 'THREAT TELEMETRY DECK') : '') +
+    periodSegmented()) : '') +
     '<div class="status-rail">' +
     '<span class="posture-pill ' + posture[1] + '">' + posture[0] + '</span>' +
     (d.cleared_at ? '<span class="rail-chip">Log reset <b>' + escape(date(d.cleared_at)) + '</b></span>' : '') +
@@ -823,6 +821,11 @@ function mountChart(points) {
   const canvas = document.querySelector('#traffic');
   if (!canvas || !points.length) return;
   const tip = document.querySelector('#chart-tip');
+  const style = getComputedStyle(canvas);
+  const requestColor = style.getPropertyValue('--chart-requests').trim() || '#1d4ed8';
+  const alertColor = style.getPropertyValue('--chart-alerts').trim() || '#a16207';
+  const gridColor = style.getPropertyValue('--chart-grid').trim() || '#dae3f0';
+  const axisColor = style.getPropertyValue('--chart-axis').trim() || '#475569';
   let cursor = null;
 
   function smoothTrace(ctx, coords) {
@@ -860,65 +863,53 @@ function mountChart(points) {
     for (let i = 0; i <= 4; i++) {
       const py = y(i * step);
       ctx.beginPath();
-      ctx.strokeStyle = i === 0 ? 'rgba(125, 211, 252, 0.22)' : 'rgba(125, 211, 252, 0.08)';
+      ctx.strokeStyle = gridColor;
       ctx.setLineDash(i === 0 ? [] : [3, 4]);
       ctx.moveTo(left, py);
       ctx.lineTo(right, py);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#7d93b2';
+      ctx.fillStyle = axisColor;
       ctx.fillText(String(i * step), 6, py + 4);
     }
 
+    const tickFormat = filters.period === '7d' ? dayFormat : timeFormat;
     for (const i of [0, Math.floor((points.length - 1) / 2), points.length - 1]) {
-      const text = filters.period === '7d' ? new Date(points[i].time).toLocaleDateString(undefined, {
-        month: 'short', day: 'numeric'
-      }) : time(points[i].time);
+      const text = tickFormat.format(new Date(points[i].time));
       const px = Math.min(width - ctx.measureText(text).width - 4, Math.max(left, x(i) - ctx.measureText(text).width / 2));
-      ctx.fillStyle = '#7d93b2';
+      ctx.fillStyle = axisColor;
       ctx.fillText(text, px, height - 7);
     }
 
     const reqCoords = points.map((p, i) => [x(i), y(p.requests)]);
     const altCoords = points.map((p, i) => [x(i), y(p.alerts)]);
 
-    /* Cyan Area Fill for Requests */
-    ctx.beginPath();
-    smoothTrace(ctx, reqCoords);
-    ctx.lineTo(right, bottom);
-    ctx.lineTo(left, bottom);
-    ctx.closePath();
-    const reqGrad = ctx.createLinearGradient(0, top, 0, bottom);
-    reqGrad.addColorStop(0, 'rgba(34, 211, 238, 0.34)');
-    reqGrad.addColorStop(0.65, 'rgba(59, 130, 246, 0.09)');
-    reqGrad.addColorStop(1, 'rgba(34, 211, 238, 0.01)');
-    ctx.fillStyle = reqGrad;
-    ctx.fill();
-
-    /* Amber Area Fill for Suspicious */
-    ctx.beginPath();
-    smoothTrace(ctx, altCoords);
-    ctx.lineTo(right, bottom);
-    ctx.lineTo(left, bottom);
-    ctx.closePath();
-    const altGrad = ctx.createLinearGradient(0, top, 0, bottom);
-    altGrad.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
-    altGrad.addColorStop(1, 'rgba(251, 191, 36, 0.0)');
-    ctx.fillStyle = altGrad;
-    ctx.fill();
-
-    /* Neon Spline Strokes */
-    for (const [coords, color, glow] of [
-      [reqCoords, '#22d3ee', 'rgba(34, 211, 238, 0.55)'],
-      [altCoords, '#fbbf24', 'rgba(251, 191, 36, 0.55)']
-    ]) {
+    const series = [
+      [reqCoords, requestColor, []],
+      [altCoords, alertColor, [5, 4]]
+    ];
+    for (const [coords, color] of series) {
+      const fill = ctx.createLinearGradient(0, top, 0, bottom);
+      fill.addColorStop(0, color);
+      fill.addColorStop(1, 'transparent');
+      ctx.save();
+      ctx.globalAlpha = 0.15;
+      ctx.beginPath();
+      smoothTrace(ctx, coords);
+      ctx.lineTo(coords[coords.length - 1][0], bottom);
+      ctx.lineTo(left, bottom);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.restore();
+    }
+    for (const [coords, color, dash] of series) {
       ctx.save();
       ctx.beginPath();
       smoothTrace(ctx, coords);
       ctx.strokeStyle = color;
       ctx.lineWidth = 2.2;
-      ctx.shadowColor = glow;
-      ctx.shadowBlur = 10;
+      ctx.setLineDash(dash);
       ctx.stroke();
       ctx.restore();
     }
@@ -928,29 +919,29 @@ function mountChart(points) {
       if (p.alerts > 0) {
         ctx.beginPath();
         ctx.arc(altCoords[i][0], altCoords[i][1], 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#fbbf24';
+        ctx.fillStyle = alertColor;
         ctx.fill();
       }
     });
 
-    /* Interactive Laser Crosshair */
+    /* Hover indicator */
     if (cursor !== null) {
       const i = Math.max(0, Math.min(points.length - 1, Math.round((cursor - left) /
         Math.max(1, right - left) * (points.length - 1))));
       const point = points[i];
       const cx = x(i);
       ctx.beginPath();
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.65)';
+      ctx.strokeStyle = axisColor;
       ctx.setLineDash([3, 3]);
       ctx.moveTo(cx, top);
       ctx.lineTo(cx, bottom);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      for (const [py, col] of [[y(point.requests), '#22d3ee'], [y(point.alerts), '#fbbf24']]) {
+      for (const [py, col] of [[y(point.requests), requestColor], [y(point.alerts), alertColor]]) {
         ctx.beginPath();
         ctx.arc(cx, py, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#040711';
+        ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.strokeStyle = col;
@@ -984,8 +975,8 @@ function requestScreens(d) {
     '<button class="primary" type="submit">Filter</button>' +
     (hasFilters ? '<button type="button" data-click="reset-filters">Reset</button>' : '') +
     '</form>';
-  return head('HTTP Packet Stream', 'Inspect live requests, SecBERT neural detections, and gateway forwarding actions.',
-    '<div class="mode"><i></i> Auto-sync · 5s</div>', 'PACKET FORENSICS LOG') +
+  return head('HTTP Packet Stream',
+    '<div class="mode"><i></i> Auto-sync · 5s</div>') +
     '<section class="panel">' + filtersHtml + '<div id="request-results">' + listContent(d) + '</div></section>';
 }
 
@@ -1127,7 +1118,7 @@ function details(d) {
     '</ul>' : empty('No reviews yet.');
 
   return '<a class="back" href="#requests">← All requests</a>' +
-    head(escape(e.method) + ' ' + escape(e.path), 'Request investigation', topActions, 'NEURAL PACKET FORENSICS') +
+    head(escape(e.method) + ' ' + escape(e.path), topActions) +
     '<div class="status-rail">' + methodChip(e.method) + statusBadge(e) + actionBadge(e) + agreement +
     '<span class="rail-chip">IP <b>' + escape(e.ip || 'Unknown') + '</b></span></div>' +
     '<div class="detail-grid"><div class="stack">' + requestContent(e, d.request_content) +
@@ -1153,8 +1144,8 @@ function blocksScreen(d) {
       '<button type="button" data-click="duration-preset" data-minutes="' + mins + '">' + label + '</button>').join('') + '</div>' +
     (blockDraft ? '<small class="mono">Linked request ' + escape(blockDraft.id) + '</small>' : '') +
     '<button class="primary" type="submit">Block IP</button></form></section>' : '';
-  return head('IP Management', 'Review active and historical gateway blocks.',
-    '<span id="active-block-count">' + badge(d.active + ' active', d.active ? 'danger' : 'ok') + '</span>', 'PERIMETER ACCESS CONTROL') +
+  return head('IP Management',
+    '<span id="active-block-count">' + badge(d.active + ' active', d.active ? 'danger' : 'ok') + '</span>') +
     '<div class="' + (isAdmin() ? 'detail-grid' : 'stack') + '"><section class="panel"><div class="panel-head"><div><h2>Block history</h2><p>Active, expired, and revoked source IP restrictions</p></div></div>' +
     '<div id="block-history">' + blockHistory(d) + '</div></section>' + form + '</div>';
 }
@@ -1166,6 +1157,71 @@ function blockHistory(d) {
       '<small>' + escape(b.by) + '</small></td><td>' + (isAdmin() && b.status === 'active' ?
         '<button type="button" data-click="revoke" data-id="' + b.id + '">Unblock</button>' : '<span class="mono">—</span>') + '</td></tr>').join('') +
       '</tbody></table></div>' + pagination(d, 'blocks') : empty('No temporary blocks recorded.', true);
+}
+
+function thresholdRows(thresholds) {
+  return thresholds.map(({label, percent}) => {
+    const name = escape(titleCase(label));
+    const current = thresholdPercent.format(percent) + '%';
+    const draft = Math.round(percent / 5) * 5;
+    return '<li class="threshold-row"><strong>' + name + '</strong>' +
+      '<button type="button" class="threshold-value" data-click="edit-threshold" aria-label="Edit ' +
+      name + ' threshold (' + current + ')">' + current + '</button>' +
+      '<form class="threshold-editor" data-label="' + escape(label) + '" hidden>' +
+      '<input type="range" name="percent" min="0" max="100" step="5" value="' + draft + '" aria-label="' +
+      name + ' threshold" aria-valuetext="' + draft + '%">' +
+      '<output class="mono" aria-hidden="true">' + draft + '%</output>' +
+      '<button class="primary" type="submit">Save</button>' +
+      '<button type="button" data-click="cancel-threshold">Cancel</button></form></li>';
+  }).join('');
+}
+
+function thresholdsScreen(d) {
+  return head('SecBERT Thresholds', simMode ? badge('Live settings', 'info') : '') +
+    '<section class="panel threshold-panel" aria-label="Attack thresholds">' +
+    '<ul class="threshold-list">' + thresholdRows(d.thresholds) + '</ul></section>';
+}
+
+function showThresholdDraft(slider) {
+  const draft = slider.value + '%';
+  slider.setAttribute('aria-valuetext', draft);
+  slider.form.querySelector('output').value = draft;
+}
+
+function setThresholdEditor(form, editing) {
+  const button = form.closest('.threshold-row').querySelector('.threshold-value');
+  form.hidden = !editing;
+  button.hidden = editing;
+  if (editing) {
+    form.reset();
+    showThresholdDraft(form.elements.percent);
+    form.elements.percent.focus();
+  } else {
+    button.focus();
+  }
+}
+
+async function saveThreshold(form) {
+  const slider = form.elements.percent;
+  if (!isAdmin() || slider.disabled) return;
+  const label = form.dataset.label;
+  const percent = slider.valueAsNumber;
+  const controls = Array.from(form.elements);
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    const d = await api('thresholds', {label, percent});
+    if (!form.isConnected) return;
+    const list = form.closest('.threshold-list');
+    list.innerHTML = thresholdRows(d.thresholds);
+    list.querySelector('.threshold-editor[data-label="' + CSS.escape(label) + '"]')
+      ?.closest('.threshold-row').querySelector('.threshold-value').focus();
+    notify(titleCase(label) + ' threshold saved for new requests.');
+  } catch (error) {
+    if (form.isConnected) notify(error.message, true);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    if (form.isConnected) slider.focus();
+  }
 }
 
 function currentRequest() {
@@ -1197,6 +1253,9 @@ async function render() {
       html = requestScreens(await api(currentRequest()));
     } else if (section === 'blocks') {
       html = blocksScreen(await api('blocks?page=' + blockPage));
+    } else if (section === 'thresholds') {
+      html = isAdmin() ? thresholdsScreen(await api('thresholds')) :
+        empty('Only administrators can edit SecBERT thresholds.');
     } else {
       const d = await api('overview?period=' + filters.period);
       html = overviewScreen(d);
@@ -1218,6 +1277,11 @@ async function render() {
 
 document.addEventListener('submit', async event => {
   const form = event.target;
+  if (form.classList.contains('threshold-editor')) {
+    event.preventDefault();
+    await saveThreshold(form);
+    return;
+  }
   if (!['login-form', 'filters', 'review-form', 'block-form'].includes(form.id)) return;
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
@@ -1258,11 +1322,34 @@ document.addEventListener('submit', async event => {
   }
 });
 
+document.addEventListener('input', event => {
+  if (event.target.matches('.threshold-editor input')) showThresholdDraft(event.target);
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.matches('.threshold-editor input')) {
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  }
+});
+
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-click]');
   if (!button) return;
   const {click, page, id, mode, period, label, minutes} = button.dataset;
   try {
+    if (click === 'edit-threshold') {
+      const list = button.closest('.threshold-list');
+      const active = list.querySelector('.threshold-editor:not([hidden])');
+      if (active?.elements.percent.disabled) return;
+      if (active) setThresholdEditor(active, false);
+      setThresholdEditor(button.closest('.threshold-row').querySelector('.threshold-editor'), true);
+      return;
+    }
+    if (click === 'cancel-threshold') {
+      setThresholdEditor(button.form, false);
+      return;
+    }
     if (click === 'toggle-sim') {
       simMode = !simMode;
       notify(simMode ? 'Simulation Telemetry enabled (local database unchanged).' : 'Switched back to Live Backend Stream.');

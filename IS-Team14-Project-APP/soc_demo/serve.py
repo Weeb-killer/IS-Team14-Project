@@ -9,14 +9,16 @@ from .run_local import DEMO_UPSTREAM, PORTS, credentials_path, local_upstream, r
 
 WEBSITE = b"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>Local Demo Website</title><style>
-body{font:16px system-ui;background:#122025;color:#e9f2ed;margin:10vh auto;padding:20px;max-width:640px}
-a,button{color:#101d1a;background:#8ee6be;padding:10px 14px;border:0;border-radius:8px;
+body{font:16px system-ui;background:#fff;color:#111827;margin:10vh auto;padding:20px;max-width:640px}
+a,button{color:#fff;background:#1d4ed8;padding:10px 14px;border:0;border-radius:8px;
 text-decoration:none;font:inherit;display:inline-block;cursor:pointer;margin:6px 5px 5px 0}
-p{color:#b7c9c3} input{font:inherit;padding:8px;border-radius:6px;border:0} form{margin-top:20px}
+a:hover,button:hover{background:#1e40af}
+:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+p{color:#475569} input{font:inherit;padding:8px;border-radius:6px;border:1px solid #94a3b8} form{margin-top:20px}
 </style><main><h1>Local Demo Website</h1>
-<p>This website sits behind the Team 14 gateway. These links and the form generate
-ordinary HTTP requests for the monitoring console.</p>
+<p>Use the links or form to send a request through the SecBERT gateway.</p>
 <a href="/demo/health">Send normal GET</a>
 <a href="/demo/alert">Send alternative GET</a>
 <form method="post" action="/demo/message"><label>Test message

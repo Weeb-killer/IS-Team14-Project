@@ -154,7 +154,9 @@ An automatic block appears in **IP Management** as **SecBERT (automatic)**. An a
 
 To check manual block and recovery, create a short block for the local client IP in **IP Management**, confirm HTTP 403 through the gateway, select **Unblock**, and retry an ordinary GET in **Observe**.
 
-The demo uses an effective **95%** threshold for the SQL Injection class by default. Other attack classes use their checkpoint thresholds. The optional `SOC_SQL_INJECTION_THRESHOLD` environment variable overrides the SQL Injection threshold at startup. The value is a decimal probability, such as `0.95`. SecBERT scores can produce false positives, so inspect request details and use Observe when reviewing new traffic. Optional CRS results appear as separate evidence.
+As an admin, open **Thresholds** in the Dashboard sidebar. Select a class's percentage, adjust it in five-percentage-point steps, and select **Save** or press Enter. The gateway uses the saved setting for subsequent requests in both modes. The overrides are stored locally in `soc_demo/.local/secbert-thresholds.json` under the app directory, or under `SOC_DEMO_STATE` if configured.
+
+SQL Injection defaults to **95%**, which can be set at startup with `SOC_SQL_INJECTION_THRESHOLD` as a decimal probability. Other classes default to their checkpoint thresholds. A saved per-class setting takes precedence over that class's default. Optional CRS results appear as separate evidence.
 
 ## 7. Tests and troubleshooting
 

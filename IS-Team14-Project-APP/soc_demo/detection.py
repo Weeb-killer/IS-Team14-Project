@@ -9,6 +9,7 @@ from django.db import close_old_connections, transaction
 from gateway.inspectors import get_inspectors, unknown
 from gateway.request import Request
 from .models import DetectionLabel, Event
+from .thresholds import ThresholdConfigurationError, read_overrides
 
 logger = logging.getLogger(__name__)
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="soc-detection")
@@ -37,24 +38,36 @@ def verify_model():
         raise RuntimeError(f"SecBERT startup failed: {result.get('error', 'unknown')}")
 
 
-def apply_demo_threshold(model):
+def active_threshold_overrides():
+    try:
+        return read_overrides()
+    except ThresholdConfigurationError as exc:
+        logger.warning("Using default SecBERT thresholds: %s", exc)
+        return {}
+
+
+def apply_demo_threshold(model, overrides=None):
     if model.get("status") != "complete":
         return model
+    overrides = {} if overrides is None else overrides
     scores = []
     for item in model["scores"]:
-        if item["label"] == "sql_injection":
-            threshold = settings.SQL_INJECTION_THRESHOLD
+        label = item["label"]
+        if label in overrides or label == "sql_injection":
+            threshold = overrides.get(label, settings.SQL_INJECTION_THRESHOLD)
             item = {**item, "checkpoint_threshold": item["threshold"], "threshold": threshold,
                     "active": item["probability"] >= threshold}
         scores.append(item)
     return {**model, "scores": scores, "would_block": any(item["active"] for item in scores)}
 
 
-def detect(event_id, request):
+def detect(event_id, request, overrides=None):
     close_old_connections()
     try:
+        if overrides is None:
+            overrides = active_threshold_overrides()
         model, crs = get_inspectors().inspect(request)
-        model = apply_demo_threshold(model)
+        model = apply_demo_threshold(model, overrides)
         # Keep rule identifiers and field names without retaining matched request values.
         for hit in crs.get("hits", []):
             hit["field"] = (hit.get("field") or "").split(":", 1)[0]
@@ -89,7 +102,8 @@ def submit(event_id, request):
         Event.objects.filter(pk=event_id).update(detection_status="skipped")
         return
     try:
-        return executor.submit(detect, event_id, request)
+        # Capture the settings before queueing so a save affects subsequent requests.
+        return executor.submit(detect, event_id, request, active_threshold_overrides())
     except RuntimeError:
         capacity.release()
         Event.objects.filter(pk=event_id).update(detection_status="skipped")

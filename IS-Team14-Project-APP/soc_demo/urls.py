@@ -10,6 +10,7 @@ urlpatterns = [
     path("api/logout", api.sign_out),
     path("api/overview", api.overview),
     path("api/gateway-mode", api.set_gateway_mode),
+    path("api/thresholds", api.secbert_thresholds),
     path("api/events", api.events),
     path("api/events/clear", api.clear_events),
     path("api/events/<uuid:event_id>", api.event_detail),

@@ -16,6 +16,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .models import AuditEntry, Block, DetectionLabel, Event, GatewayMode, RequestSnapshot, Review
+from .thresholds import ThresholdConfigurationError, get_thresholds, set_threshold
 
 WEB = Path(__file__).with_name("web")
 REQUEST_LOG_CLEAR = "clear_request_log"
@@ -137,6 +138,26 @@ def set_gateway_mode(request):
                 actor=request.user, action=AuditEntry.GATEWAY_MODE_CHANGE, target=mode,
             )
     return JsonResponse({"mode": mode})
+
+
+@require_http_methods(["GET", "POST"])
+@protected
+def secbert_thresholds(request):
+    if not request.user.is_staff:
+        return error("Only admins can manage SecBERT thresholds.", 403)
+    try:
+        if request.method == "POST":
+            values = data(request)
+            updated = set_threshold(values.get("label"), values.get("percent"))
+        else:
+            updated = get_thresholds()
+    except ValueError as exc:
+        return error(str(exc))
+    except ThresholdConfigurationError as exc:
+        return error(str(exc), 503)
+    return JsonResponse({"thresholds": [
+        {"label": label, "percent": round(value * 100, 5)} for label, value in updated.items()
+    ]})
 
 
 def event_base():
